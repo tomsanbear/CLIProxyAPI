@@ -90,6 +90,9 @@ type Service struct {
 
 	// kvStoreManaged tracks whether this service instance owns local KVStore lifecycle.
 	kvStoreManaged atomic.Bool
+	// archive runs the conversation archive WAL writer when archive.enabled.
+	archiveMu sync.Mutex
+	archive   *archiveRuntime
 
 	// serverErr channel for server startup/shutdown errors.
 	serverErr chan error

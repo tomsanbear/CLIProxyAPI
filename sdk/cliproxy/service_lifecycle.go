@@ -57,6 +57,7 @@ func (s *Service) Run(ctx context.Context) error {
 	s.startModelCatalogUpdaters(ctx)
 
 	usage.StartDefault(ctx)
+	s.startArchive()
 	cfg := s.currentConfig()
 	homeEnabled := cfg != nil && cfg.Home.Enabled
 	if homeEnabled {
@@ -427,6 +428,15 @@ func (s *Service) Shutdown(ctx context.Context) error {
 
 		s.shutdownAntigravitySnapshotTracking()
 		helps.RetireProxyPoolPublisher(s.proxyPoolPublisher)
+		// The API server has stopped accepting requests. Handlers still in flight finish
+		// before this point only when server.shutdown-timeout drains them; with the default
+		// of 0 their late appends are dropped by the closed writer.
+		if errStopArchive := s.stopArchive(); errStopArchive != nil {
+			log.Errorf("failed to close archive writer: %v", errStopArchive)
+			if shutdownErr == nil {
+				shutdownErr = errStopArchive
+			}
+		}
 		usage.StopDefault()
 	})
 	return errors.Join(refreshErr, shutdownErr)

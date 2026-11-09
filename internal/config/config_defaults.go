@@ -12,4 +12,9 @@ const (
 	DefaultKVStoreSyncMode       = KVStoreSyncModeSync
 	DefaultKVStoreSyncInterval   = 5 * time.Second
 	MinKVStoreSyncInterval       = 100 * time.Millisecond
+
+	DefaultArchiveSegmentMaxBytes int64 = 64 << 20
+	DefaultArchiveSegmentMaxAge         = "15m"
+	DefaultArchiveRingSegments          = 16
+	DefaultArchiveMaxRecordBytes  int64 = 64 << 20
 )
