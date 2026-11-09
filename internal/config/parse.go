@@ -76,6 +76,7 @@ func validateStartupConfig(data []byte, optional bool) (*startupConfig, error) {
 	cfg.WebsocketAuth = true
 	cfg.Pprof.Enable = false
 	cfg.Pprof.Addr = DefaultPprofAddr
+	cfg.Archive = DefaultArchiveConfig()
 	cfg.Discovery.Enabled = false
 	cfg.Discovery.ServiceType = DefaultDiscoveryServiceType
 	cfg.Discovery.Subtypes = []string{"_chat-completions", "_responses", "_messages", "_generate-content", "_interactions"}
@@ -131,6 +132,9 @@ func validateStartupConfig(data []byte, optional bool) (*startupConfig, error) {
 	}
 
 	cfg.KVStore.Path = strings.TrimSpace(cfg.KVStore.Path)
+	if errArchive := cfg.NormalizeArchiveConfig(); errArchive != nil {
+		return nil, errArchive
+	}
 
 	if cfg.LogsMaxTotalSizeMB < 0 {
 		cfg.LogsMaxTotalSizeMB = 0
