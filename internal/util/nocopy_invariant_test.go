@@ -105,6 +105,7 @@ type reviewedInPlaceByteWrite struct {
 }
 
 var reviewedInPlaceByteWrites = map[string]reviewedInPlaceByteWrite{
+	"internal/archive/frame.go":                                     {2, "Encode copies the header magic and compressed payload into a freshly allocated private frame before returning it; putHeader has no other production callers"},
 	"internal/kvstore/bolt_store.go":                                {1, "copies into a freshly allocated envelope before publication; no no-copy JSON result can alias the destination"},
 	"internal/translator/common/apply_patch_responses.go":           {1, "shifts [][]byte item references in a private output slice; no byte of any JSON payload is rewritten"},
 	"internal/translator/common/gemini.go":                          {1, "copies [][]byte content references into a freshly allocated output slice; no byte of any JSON payload is rewritten"},
