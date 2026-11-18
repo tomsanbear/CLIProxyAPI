@@ -2,7 +2,7 @@
 
 This is the entry point for work on the `local/maintained` fork of CLIProxyAPI. Work items are [ticketsplease](https://github.com/moderately-ai/ticketsplease) tickets in `tickets/`; this file only points at them and at the background they share.
 
-Our setup: Claude Code 2.1.319 talks to the proxy at `127.0.0.1:8317`, which routes to 7 Claude OAuth accounts with round-robin selection and session affinity. The objective is a high prompt-cache hit rate without making the proxy visible to either side.
+Our setup: Claude Code 2.1.327 talks to the proxy at `127.0.0.1:8317`, which routes to 6 Claude OAuth accounts with round-robin selection and session affinity. The objective is a high prompt-cache hit rate without making the proxy visible to either side. Native passthrough requires a Claude Code version at or above the proxy's fingerprint baseline (2.1.321 since upstream v8.0.77); an older client is cloaked.
 
 ## Working with the tickets
 
@@ -14,7 +14,7 @@ tkt claim <id> --as <worker>      # take a ticket; branch as tkt/<id>
 tkt guard tkt/<id>                # before merging: does the diff stay in the ticket's scopes?
 ```
 
-- Scopes in `ticketsplease.toml` name the code areas (`routing/affinity`, `routing/conductor`, `claude/executor`, `claude/helpers`, `usage`, `clienterror`, `config`, `fork/docs`). Every ticket declares the scopes it edits.
+- Scopes in `ticketsplease.toml` name the code areas (`routing/affinity`, `routing/conductor`, `claude/executor`, `claude/helpers`, `usage`, `clienterror`, `config`, `archive`, `fork/docs`, plus the shared `project/tickets`). Every ticket declares the scopes it edits.
 - `default_base` is `local/maintained`, not `main`: `main` mirrors upstream.
 - Record findings that change a ticket as a comment (`tkt comment add`) or by editing its body; keep this file short.
 

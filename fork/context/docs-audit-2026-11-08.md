@@ -39,7 +39,7 @@ The proxy (commit `511ede8b`) checked against the current Anthropic docs and the
 ## Agent claims rejected on checking
 
 - "Haiku 5.5 helper calls fail because they send `temperature: 1`." Haiku 5.5 rejects only non-default sampling values, and 1 is the default.
-- "The `server-side-fallback-2026-06-01` beta is stale." It is the correct pairing for the array form of `fallbacks` that the proxy injects. Only the `"default"` form needs `-07-01`.
+- "The `server-side-fallback-2026-06-01` beta is stale." It is the correct pairing for the array form of `fallbacks`. Since upstream v8.0.77 the proxy injects that array only on cloaked requests and only with `upstream.claude.server-side-fallback: true` (default false); native Claude Code traffic never had it injected. Only the `"default"` form needs `-07-01`.
 
 ## Still unconfirmed
 
