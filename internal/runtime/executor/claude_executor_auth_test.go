@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/MoeForge/moego/json"
 	claudeauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/claude"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
@@ -479,4 +483,90 @@ func TestClaudeExecutorRefreshSyncsAndClearsPlanMetadata(t *testing.T) {
 			t.Fatalf("token response plan metadata was not applied: %#v", refreshed.Metadata)
 		}
 	})
+}
+
+func TestClaudeExecutorRefreshAdoptsTokensRotatedOnDisk(t *testing.T) {
+	now := time.Now()
+	at := func(offset time.Duration) string { return now.Add(offset).Format(time.RFC3339) }
+	testCases := []struct {
+		name          string
+		memExpiry     string
+		disk          map[string]any
+		wantExchange  string
+		wantAccess    string
+		wantRefreshed string
+	}{
+		{
+			name:          "newer rotation on disk skips the exchange",
+			memExpiry:     at(time.Hour),
+			disk:          map[string]any{"type": "claude", "access_token": "disk-access", "refresh_token": "disk-refresh", "expired": at(8 * time.Hour)},
+			wantAccess:    "disk-access",
+			wantRefreshed: "disk-refresh",
+		},
+		{
+			name:          "unchanged file exchanges as before",
+			memExpiry:     at(time.Hour),
+			disk:          map[string]any{"type": "claude", "access_token": "mem-access", "refresh_token": "mem-refresh", "expired": at(time.Hour)},
+			wantExchange:  "mem-refresh",
+			wantAccess:    "exchanged-access",
+			wantRefreshed: "exchanged-refresh",
+		},
+		{
+			name:          "older file never rolls memory back",
+			memExpiry:     at(time.Hour),
+			disk:          map[string]any{"type": "claude", "access_token": "old-access", "refresh_token": "consumed-refresh", "expired": at(-time.Hour)},
+			wantExchange:  "mem-refresh",
+			wantAccess:    "exchanged-access",
+			wantRefreshed: "exchanged-refresh",
+		},
+		{
+			name:          "newer refresh token with an expired access token is exchanged",
+			memExpiry:     at(-2 * time.Hour),
+			disk:          map[string]any{"type": "claude", "access_token": "stale-disk-access", "refresh_token": "disk-refresh", "expired": at(-time.Hour)},
+			wantExchange:  "disk-refresh",
+			wantAccess:    "exchanged-access",
+			wantRefreshed: "exchanged-refresh",
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "claude-user.json")
+			raw, errMarshal := json.Marshal(testCase.disk)
+			if errMarshal != nil {
+				t.Fatal(errMarshal)
+			}
+			if errWrite := os.WriteFile(path, raw, 0o600); errWrite != nil {
+				t.Fatal(errWrite)
+			}
+			var exchanged []string
+			executor := NewClaudeExecutor(&config.Config{})
+			executor.oauthTokenRefresher = func(_ context.Context, _ *cliproxyauth.Auth, refreshToken string) (*claudeauth.ClaudeTokenData, error) {
+				exchanged = append(exchanged, refreshToken)
+				return &claudeauth.ClaudeTokenData{AccessToken: "exchanged-access", RefreshToken: "exchanged-refresh", Expire: now.Add(8 * time.Hour).Format(time.RFC3339)}, nil
+			}
+			auth := &cliproxyauth.Auth{
+				ID:         "claude-user.json",
+				Provider:   "claude",
+				Attributes: map[string]string{cliproxyauth.AttributePath: path},
+				Metadata:   map[string]any{"type": "claude", "access_token": "mem-access", "refresh_token": "mem-refresh", "expired": testCase.memExpiry},
+			}
+
+			refreshed, errRefresh := executor.Refresh(context.Background(), auth)
+			if errRefresh != nil {
+				t.Fatalf("Refresh() error = %v", errRefresh)
+			}
+			if testCase.wantExchange == "" && len(exchanged) != 0 {
+				t.Fatalf("exchanged %v, want no token endpoint call", exchanged)
+			}
+			if testCase.wantExchange != "" && (len(exchanged) != 1 || exchanged[0] != testCase.wantExchange) {
+				t.Fatalf("exchanged %v, want exactly [%s]", exchanged, testCase.wantExchange)
+			}
+			if got := refreshed.Metadata["access_token"]; got != testCase.wantAccess {
+				t.Fatalf("access_token = %v, want %s", got, testCase.wantAccess)
+			}
+			if got := refreshed.Metadata["refresh_token"]; got != testCase.wantRefreshed {
+				t.Fatalf("refresh_token = %v, want %s", got, testCase.wantRefreshed)
+			}
+		})
+	}
 }

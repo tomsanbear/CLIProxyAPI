@@ -157,5 +157,10 @@ func (e *ClaudeExecutor) Refresh(ctx context.Context, auth *cliproxyauth.Auth) (
 	if auth == nil {
 		return nil, fmt.Errorf("claude executor: auth is nil")
 	}
+	// Another process may have rotated the single-use refresh token already.
+	if helps.ClaudeAdoptRotatedTokensFromDisk(e.cfg, auth) && auth.HasValidAccessToken(time.Now()) {
+		log.WithField("auth_id", auth.ID).Info("claude executor: adopted tokens rotated on disk, skipping refresh exchange")
+		return auth, nil
+	}
 	return sdkauth.RefreshClaude(ctx, e.cfg, auth, nil, e.oauthTokenRefresher)
 }
