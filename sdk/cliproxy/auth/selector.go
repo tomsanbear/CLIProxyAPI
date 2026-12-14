@@ -2068,7 +2068,9 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 			s.cache.setAliasesWithCrossAccountPreserveForeignOwnersIfEpoch(authID, bindingProvider, canonicalID, canonicalCacheKey, crossAccount, primaryKeys, primaryKeySessionIDs, aliasCandidates, startEpoch, guardedSessionIDs, callerScope)
 			return
 		}
-		s.cache.setSessionAliasesPreserveForeignOwnersIfEpoch(authID, bindingProvider, canonicalID, canonicalCacheKey, crossAccount, primaryKeys, primaryKeySessionIDs, aliasCandidates, startEpoch, guardedSessionIDs, callerScope)
+		if s.cache.setSessionAliasesPreserveForeignOwnersIfEpoch(authID, bindingProvider, canonicalID, canonicalCacheKey, crossAccount, primaryKeys, primaryKeySessionIDs, aliasCandidates, startEpoch, guardedSessionIDs, callerScope) {
+			s.persistSessionBindings(ctx, callerScope, authID, now, primaryKeySessionIDs)
+		}
 	}
 
 	if isKeepalive {
@@ -2077,7 +2079,8 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 
 	agProviders, isAG := antigravityAffinityProviders(provider, availabilityCandidates)
 	preferExactModel := s.hasPerModelRebindNever()
-	matchedSessionID, matchedAliases, cachedAuthID, cachedProvider, cachedCrossAccount, cacheHit := s.explicitAffinityBinding(primaryID, cacheKey, callerScope, agProviders, true, preferExactModel)
+	restorer := s.sessionBindingRestorer(ctx, auths, model, callerScope, isAG, startEpoch)
+	matchedSessionID, matchedAliases, cachedAuthID, cachedProvider, cachedCrossAccount, cacheHit := restorer.explicitAffinityBinding(primaryID, cacheKey, agProviders, preferExactModel)
 	if cacheHit {
 		adopted := adoptCanonicalSessionID(matchedSessionID, matchedAliases)
 		if slices.Contains(matchedAliases, canonicalID) && isAliasAffinityOnlyMatch(adopted, matchedSessionID, canonicalID) {
@@ -2086,7 +2089,7 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 	}
 	if !cacheHit {
 		for idx, aliasKey := range aliasKeys {
-			if aliasSessionID, aliasBindingAliases, aliasAuthID, aliasProvider, aliasXA, okAlias := s.explicitAffinityBinding(aliasIDs[idx], aliasKey, callerScope, agProviders, true, preferExactModel); okAlias {
+			if aliasSessionID, aliasBindingAliases, aliasAuthID, aliasProvider, aliasXA, okAlias := restorer.explicitAffinityBinding(aliasIDs[idx], aliasKey, agProviders, preferExactModel); okAlias {
 				cachedAuthID, cachedProvider, cachedCrossAccount, cacheHit = aliasAuthID, aliasProvider, aliasXA, true
 				adopted := adoptCanonicalSessionID(aliasSessionID, aliasBindingAliases)
 				if isAliasAffinityOnlyMatch(adopted, aliasSessionID, canonicalID) {
@@ -2230,6 +2233,11 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
 		if !fallbackHit && isAG && isSubagent && s.subagentAffinity {
 			cachedAuthID = s.cache.latestParentAffinityAuth(fallbackID, agProviders, callerScope)
 			fallbackHit = cachedAuthID != ""
+		}
+		if !fallbackHit && restorer.restore(fallbackKey, fallbackID) {
+			// The lookups above found nothing for fallbackID, so the restored group is its
+			// only binding and the exact-key lookup returns what rerunning them would.
+			cachedAuthID, fallbackProvider, fallbackXA, fallbackAffinityOnly, fallbackHit = s.cache.getWithAffinityOnly(fallbackKey, fallbackID)
 		}
 		if fallbackHit {
 			for _, auth := range available {
@@ -3275,6 +3283,7 @@ func (s *SessionAffinitySelector) InvalidateAuthCount(authID string) SessionAffi
 	if s.cache != nil {
 		res.CacheRemoved = s.cache.InvalidateAuthCount(authID)
 	}
+	s.recordAuthAffinityRelease(authID, false)
 	if s.matcher != nil {
 		res.LCPRemoved = s.matcher.InvalidateAuthCount(authID)
 	}
@@ -3305,6 +3314,7 @@ func (s *SessionAffinitySelector) InvalidateDisabledAuth(authID string) {
 	if s.cache != nil {
 		_ = s.cache.InvalidateAuthUnprotectedCount(authID, isProtected)
 	}
+	s.recordAuthAffinityRelease(authID, true)
 	if s.matcher != nil {
 		_ = s.matcher.InvalidateAuthWhere(authID, func(ns string) bool {
 			_, model, _, ok := parseLCPNamespace(ns)
@@ -3337,6 +3347,7 @@ func (s *SessionAffinitySelector) InvalidateSession(sessionID string) SessionAff
 			}
 		}
 		res.CacheRemoved = s.cache.InvalidateSessions(cacheCandidates)
+		s.recordSessionAffinityRelease(cacheCandidates)
 	}
 	if s.matcher != nil {
 		lcpCandidates := make([]string, 0, len(candidates)*2)
@@ -3356,6 +3367,7 @@ func (s *SessionAffinitySelector) InvalidateSession(sessionID string) SessionAff
 // weighted round-robin accounting can prune deregistered credentials without
 // disturbing credits of transiently excluded credentials.
 func (s *SessionAffinitySelector) ForgetAuth(authID string) {
+	s.recordAuthAffinityRelease(authID, false)
 	s.ForgetAuthUpTo(authID, ^uint64(0), ^uint64(0))
 }
 
@@ -3676,12 +3688,12 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
 	if explicitID != "" && canonicalSchedulingProvider(res.Provider) == "antigravity" && isCrossAccountFailoverMetadata(res.Options.Metadata) {
 		return
 	}
-	s.cache.CompareAndDelete(cacheKey, res.AuthID)
+	s.compareAndDeleteSessionBinding(callerScope, cacheKey, res.AuthID)
 	for _, aliasKey := range aliasKeys {
-		s.cache.CompareAndDelete(aliasKey, res.AuthID)
+		s.compareAndDeleteSessionBinding(callerScope, aliasKey, res.AuthID)
 	}
 	if fallbackKey != "" {
-		s.cache.CompareAndDelete(fallbackKey, res.AuthID)
+		s.compareAndDeleteSessionBinding(callerScope, fallbackKey, res.AuthID)
 	}
 }
 
