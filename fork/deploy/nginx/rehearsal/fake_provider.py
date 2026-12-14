@@ -6,11 +6,14 @@ Usage: python3 -I fake_provider.py <port> <request-log.jsonl>
 - POST /v1/chat/completions  reads the whole body (any size, Content-Length or chunked) and answers
   deterministically. When the last user message contains "slow:<n>", a stream sends n content
   chunks one second apart; otherwise 5 chunks 50 ms apart. The reply text reports the request
-  body size and the length of the longest message, so a large-body test can see what arrived.
+  body size, the length of the longest message and the API key that served it
+  ("upstream_key=<key>"), so a large-body test can see what arrived and a session test can see
+  which of several configured keys the proxy picked.
 - ANY  /echo                 returns the request line and headers as JSON (used to check what nginx
   forwards when it points straight at this server).
 
-Every request is appended to the JSONL log with its arrival time, path, body size and stream flag.
+Every request is appended to the JSONL log with its arrival time, path, body size, the API key it
+carried and the start of its last message (chat requests).
 """
 
 import hashlib
@@ -87,14 +90,29 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.route(self.read_body())
 
+    def api_key(self):
+        auth = self.headers.get("Authorization", "")
+        return auth[7:] if auth.lower().startswith("bearer ") else ""
+
     def route(self, body):
-        log_event(self.server.log_path, {
+        event = {
             "t": round(time.time(), 3),
             "method": self.command,
             "path": self.path,
             "body_bytes": len(body),
             "client_port": self.client_address[1],
-        })
+            "key": self.api_key(),
+        }
+        if self.path.endswith("/chat/completions") and len(body) < 1 << 20:
+            try:
+                msgs = json.loads(body).get("messages") or []
+                last = msgs[-1].get("content") if msgs else ""
+                if isinstance(last, list):
+                    last = "".join(p.get("text", "") for p in last if isinstance(p, dict))
+                event["text"] = (last or "")[:120]
+            except (ValueError, AttributeError):
+                pass
+        log_event(self.server.log_path, event)
         if self.path.startswith("/echo"):
             self.echo(body)
         elif self.command == "GET" and self.path.rstrip("/").endswith("/models"):
@@ -121,7 +139,8 @@ class Handler(BaseHTTPRequestHandler):
         last = texts[-1] if texts else ""
         longest = max((len(t) for t in texts), default=0)
         digest = hashlib.sha256("".join(texts).encode()).hexdigest()[:16]
-        summary = f"body_bytes={len(body)} longest_message_chars={longest} text_sha256={digest}"
+        summary = (f"body_bytes={len(body)} longest_message_chars={longest} text_sha256={digest} "
+                   f"upstream_key={self.api_key()}")
         slow = 0
         if "slow:" in last:
             try:
