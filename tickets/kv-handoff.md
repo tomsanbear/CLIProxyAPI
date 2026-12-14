@@ -1,14 +1,17 @@
 ---
 id: kv-handoff
 title: Hand the KV store from one proxy process to another
-status: todo
+status: review
 priority: p1
 dependencies: [restart-proof-affinity]
 related: []
-scopes: [kvstore, management/handoff]
+scopes: [kvstore, management/handoff, routing/affinity]
 shared_scopes: [project/tickets]
 paths: []
 tags: [zero-downtime]
+claimed_from: todo
+assignee: opus-handoff
+lease_expires_at: 1797269731
 ---
 ## Goal
 
