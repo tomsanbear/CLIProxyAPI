@@ -125,7 +125,7 @@ colour_link() { echo "$CPA_LINK_DIR/cli-proxy-api-$1"; }
 colour_kv() { echo "$CPA_STATE_DIR/kv-$1.db"; }
 colour_run() { echo "$CPA_RUN_DIR/$1"; }
 colour_logs() { echo "$CPA_RUN_DIR/$1/logs"; }
-read_active() { tr -d '[:space:]' < "$CPA_STATE_DIR/active" 2> /dev/null || true; }
+read_active() { cat "$CPA_STATE_DIR/active" 2> /dev/null | tr -d '[:space:]'; }
 realdir() { (cd "$1" && pwd -P); }
 sha() { shasum -a 256 "$1" 2> /dev/null | awk '{ print $1 }'; }
 

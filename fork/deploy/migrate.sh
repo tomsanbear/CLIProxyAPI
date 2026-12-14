@@ -245,7 +245,7 @@ until [ -n "$waiting" ]; do
     while [ "$t_target" -lt $(($(now_ms) + 20)) ]; do t_target=$((t_target + 500)); done
     while [ "$(now_ms)" -lt "$t_target" ]; do pause 0.005; done
     waiting="bind failed at -$(($(now_ms) - t_fail))ms; SIGTERM aimed ${CPA_CUTOVER_LEAD_MS:-150}ms before nginx's next try"
-  elif [ $(($(now_ms) - t_boot)) -gt 10000 ]; then
+  elif [ $(($(now_ms) - t_boot)) -gt 10000 ] || grep -q '\[emerg\]' < <(tail -n +"$((${err_lines:-0} + 1))" "$ERR_LOG" 2> /dev/null | grep -v 'bind()'); then
     job_stop "$LABEL_FRONT" 10
     link_atomic "$LEGACY_LINK_PREV" "$CPA_MAIN_LINK"
     PHASE=started

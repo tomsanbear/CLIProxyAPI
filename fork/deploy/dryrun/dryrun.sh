@@ -15,7 +15,8 @@
 #      rebuilds the selector and would send every new pick to the first key): sessions keep their keys
 #   4  injected failures (bad binary, readiness, nginx -t, front probe, pending OAuth): green keeps serving
 #   5  a clean deploy green -> blue after the failures
-#   6  migrate.sh fallback: the front cannot start after the cutover, so blue serves 8327 directly
+#   6  migrate.sh at the cutover: nginx cannot start (rolled back, legacy keeps serving), and a request
+#      through the front fails after the SIGTERM (fallback: blue serves 8327 directly)
 # Usage: dryrun.sh [steps]   (default: all; e.g. "0 1 2")
 # Env: CPA_BIN  proxy binary to use instead of building one
 # shellcheck disable=SC2329 # helpers run inside check and traps
@@ -407,22 +408,39 @@ if has_step 5; then
 fi
 if has_step 1 || has_step 2 || has_step 3 || has_step 4 || has_step 5; then bootout_all_dry; fi
 
-# === step 6: migrate fallback ======================================================================
+# === step 6: migrate failures at the cutover ========================================================
 if has_step 6; then
-  new_scenario s6-migrate-fallback || exit 1
+  # 6a: nginx cannot start (broken config): rolled back before the SIGTERM, the legacy job keeps serving.
+  new_scenario s6a-front-cannot-start || exit 1
   cat > "$RUN/hook-front-start.sh" << EOF
 [ "\$1" = before-cutover ] && echo 'bogus_directive_for_dry_run on;' >> "$CPA_CONFIG_DIR/front/nginx.conf"
 EOF
-  start_loop s6
-  CPA_TEST_HOOK="$RUN/hook-front-start.sh" CPA_FRONT_START_TIMEOUT=4 "$DEPLOY/migrate.sh" > "$OUT/s6-migrate.out" 2>&1
+  start_loop s6a
+  CPA_TEST_HOOK="$RUN/hook-front-start.sh" "$DEPLOY/migrate.sh" > "$OUT/s6a-migrate.out" 2>&1
   rc=$?
   stop_loop
-  check "s6 migrate exits 2 with the fallback" sh -c "[ $rc = 2 ] && grep -E 'FALLBACK|MIGRATED WITH FALLBACK' '$LOG' | tail -n 3"
-  check "s6 blue serves 8327 directly, front job gone, deploy refuses" sh -c "
+  check "s6a migrate exits 1, rolled back before the SIGTERM" sh -c "[ $rc = 1 ] && grep -E 'nginx did not start|ROLLED BACK' '$LOG'"
+  check "s6a legacy job still serves 8327; no blue, front or parked link left" sh -c "
+    [ \"\$(readlink '$DIR/links/cli-proxy-api')\" = '$DIR/home/bin/$(basename "$BIN")' ] && launchctl print $DOMAIN/$PREFIX.legacy > /dev/null &&
+    ! launchctl print $DOMAIN/$PREFIX.front > /dev/null 2>&1 && ! launchctl print $DOMAIN/$PREFIX.blue > /dev/null 2>&1 &&
+    lsof -nP -iTCP:$FRONT_PORT -sTCP:LISTEN | grep -q cli-proxy && [ ! -e '$STATE/active' ] && echo 'legacy serving, link restored, nothing else loaded'"
+  check "s6a request loop: no failures" "${LOADGEN[@]}" summary "$OUT/s6a-loop.jsonl"
+  bootout_all_dry
+  # 6b: a request through the front fails after the SIGTERM: blue takes the front port directly.
+  new_scenario s6b-migrate-fallback || exit 1
+  cat > "$RUN/hook-after-cutover.sh" << EOF
+[ "\$1" = after-cutover ] && CPA_READY_MODEL=no-such-model
+EOF
+  start_loop s6
+  CPA_TEST_HOOK="$RUN/hook-after-cutover.sh" "$DEPLOY/migrate.sh" > "$OUT/s6-migrate.out" 2>&1
+  rc=$?
+  stop_loop
+  check "s6b migrate exits 2 with the fallback" sh -c "[ $rc = 2 ] && grep -E 'cutover:|FALLBACK|MIGRATED WITH FALLBACK' '$LOG'"
+  check "s6b blue serves 8327 directly, front job gone, deploy refuses" sh -c "
     lsof -nP -iTCP:$FRONT_PORT -sTCP:LISTEN | grep -q cli-proxy && ! launchctl print $DOMAIN/$PREFIX.front > /dev/null 2>&1 &&
     curl -sf -H 'Authorization: Bearer $CLIENT_KEY' http://127.0.0.1:$FRONT_PORT/v1/models > /dev/null && [ -e '$STATE/front-bypassed' ] &&
     ! CPA_FOREGROUND=1 '$DEPLOY/deploy.sh' '$BIN' > /dev/null 2>&1 && grep 'front is bypassed' '$LOG' | tail -n 1"
-  check "s6 request loop (an outage is expected in the fallback: the front never came up and blue restarts on 8327)" sh -c "${LOADGEN[*]} summary '$OUT/s6-loop.jsonl' | jq -c '{requests, ok, failed, refused_retries, requests_with_refused_retries, max_ms}'; grep -E 'cutover:|FALLBACK' '$LOG'"
+  check "s6b request loop (the fallback restarts blue on 8327, so an outage is expected)" sh -c "${LOADGEN[*]} summary '$OUT/s6-loop.jsonl' | jq -c '{requests, ok, failed, refused_retries, reset_retries, max_ms}'"
   bootout_all_dry
 fi
 exit "$FAILED"
