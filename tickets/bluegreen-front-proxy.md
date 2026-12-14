@@ -1,7 +1,7 @@
 ---
 id: bluegreen-front-proxy
 title: nginx front proxy on 127.0.0.1:8317
-status: in-progress
+status: review
 priority: p1
 dependencies: []
 related: []
