@@ -193,6 +193,7 @@ type BoltStore struct {
 	runSync             func() error
 	syncTickCh          <-chan time.Time
 	beforeSweepDelete   func(batch [][]byte)
+	afterMergeChunk     func(entries int)
 }
 
 // OpenBoltStore resolves path, creates parent directories, opens the bbolt file,
