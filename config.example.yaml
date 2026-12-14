@@ -1481,6 +1481,14 @@ observability:
     # When exceeded, the oldest error log files are deleted. Default is 10. Set to 0 to disable cleanup.
     error-logs-max-files: 10
 
+    # Extra log directories the management Logs view reads alongside this instance's own
+    # logs directory, merged in timestamp order (for example the other instance's logs folder
+    # during a blue/green deploy). They are read-only: clearing logs and the error/request log
+    # endpoints act on the own directory only. Missing or unreadable directories are skipped.
+    # Use absolute paths; relative paths resolve against the working directory.
+    # extra-log-dirs:
+    #   - /path/to/other-instance/logs
+
     # Record proxy request/response logs. Management requests are excluded.
     request-log: false
 
