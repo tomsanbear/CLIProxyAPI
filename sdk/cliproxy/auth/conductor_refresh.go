@@ -16,7 +16,9 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/auth/codex"
 	internalconfig "github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	internallogging "github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/refreshlease"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	log "github.com/sirupsen/logrus"
 )
@@ -2253,7 +2255,11 @@ func (m *Manager) refreshAuthForRequestAtVersion(ctx context.Context, id, failed
 	// Attach the Manager execution refresh coordinator so background probes spawned
 	// inside Refresh can detach it and still serialize and persist follow-up refreshes.
 	refreshCtx := m.withExecutionAuthRefresh(ctx, executionAuthRefreshOptions{holdRefreshLock: true})
-	updated, err := exec.Refresh(refreshCtx, base.Clone())
+	var updated *Auth
+	err := m.acquireRefreshLease()
+	if err == nil {
+		updated, err = exec.Refresh(refreshCtx, base.Clone())
+	}
 	// A background refresh has no request to replay. Its existing version
 	// checks protect the store; only an in-flight request needs lineage proof.
 	if err == nil && requestAttemptedAuthsFromContext(ctx) != nil {
@@ -2423,6 +2429,27 @@ func (m *Manager) refreshAuthForRequestAtVersion(ctx context.Context, id, failed
 		registry.GetGlobalRegistry().ApplyClientModelProjections(id, regEpoch, targetAuth.Generation, projections)
 	}
 	return saved.Clone(), nil
+}
+
+// acquireRefreshLease lets one process per auth directory exchange refresh tokens.
+// While another process holds the lease the refresh defers (ErrRefreshDeferred);
+// a lease I/O fault is logged and the refresh proceeds as it would without one.
+func (m *Manager) acquireRefreshLease() error {
+	cfg, _ := m.runtimeConfig.Load().(*internalconfig.Config)
+	if cfg == nil || cfg.Home.Enabled || strings.TrimSpace(cfg.AuthDir) == "" {
+		return nil
+	}
+	authDir, errLease := util.ResolveAuthDir(strings.TrimSpace(cfg.AuthDir))
+	if errLease == nil {
+		errLease = refreshlease.TryAcquire(authDir)
+	}
+	if errors.Is(errLease, refreshlease.ErrHeld) {
+		return errLease
+	}
+	if errLease != nil {
+		log.Warnf("refresh lease unavailable, refreshing without it: %v", errLease)
+	}
+	return nil
 }
 
 // persistRefreshedTOSViolation durably saves TOS deactivation and appeal
