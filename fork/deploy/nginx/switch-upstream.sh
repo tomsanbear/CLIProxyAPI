@@ -96,17 +96,18 @@ probe() { curl -s --max-time 2 "http://$LISTEN/__front/upstream" 2>/dev/null | t
 # beside the new ones. An old worker that took the signal is gone (idle) or renamed itself
 # "worker process is shutting down" in the same step that closed its listening socket.
 old_workers_accepting() {
-  local w
+  local w cmd
   for w in $OLD_WORKERS; do
-    ps -o command= -p "$w" 2>/dev/null | grep -q 'worker process' || continue
-    ps -o command= -p "$w" | grep -q 'shutting down' || return 0
+    cmd=$(ps -o command= -p "$w" 2>/dev/null || true)
+    case "$cmd" in *'worker process'*) ;; *) continue ;; esac
+    case "$cmd" in *'shutting down'*) ;; *) return 0 ;; esac
   done
   return 1
 }
 
 confirm() { # <port>: wait up to 10s until only new workers accept and they report that port
-  local i
-  for i in $(seq 1 50); do
+  local _
+  for _ in $(seq 1 50); do
     if ! old_workers_accepting && [ "$(probe)" = "$1" ]; then return 0; fi
     sleep 0.2
   done

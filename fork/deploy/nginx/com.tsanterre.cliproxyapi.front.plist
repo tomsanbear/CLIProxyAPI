@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Front proxy (nginx) for CLIProxyAPI blue/green deploys. Template: render.sh
-  replaces @CONF_DIR@ and @PREFIX@. -e keeps nginx's startup error log inside the
+  fills in the label, the nginx binary, the conf dir and the prefix. -e keeps nginx's startup error log inside the
   prefix instead of Homebrew's compiled-in /opt/homebrew/var/log/nginx.
   Colour switches are graceful reloads (switch-upstream.sh), never a restart of this job:
   launchd stops a job with SIGTERM, which is nginx's fast shutdown and cuts open streams.
@@ -10,10 +10,10 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.tsanterre.cliproxyapi.front</string>
+  <string>@LABEL@</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/opt/homebrew/bin/nginx</string>
+    <string>@NGINX@</string>
     <string>-c</string>
     <string>@CONF_DIR@/nginx.conf</string>
     <string>-p</string>

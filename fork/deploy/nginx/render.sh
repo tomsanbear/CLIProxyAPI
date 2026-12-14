@@ -7,7 +7,10 @@
 #   prefix    nginx prefix for pid, logs and temp files (default ~/.local/share/cliproxyapi/front)
 #   listen    nginx listen address (default 127.0.0.1:8317)
 #
-# Writes <conf-dir>/nginx.conf and <conf-dir>/com.tsanterre.cliproxyapi.front.plist (each through a
+# Env: FRONT_LABEL  launchd label (default com.tsanterre.cliproxyapi.front)
+#      NGINX        nginx binary the plist runs (default /opt/homebrew/bin/nginx)
+#
+# Writes <conf-dir>/nginx.conf and <conf-dir>/<label>.plist (each through a
 # temp file and rename) and creates <prefix>/logs and <prefix>/temp. It does not write the active
 # upstream (switch-upstream.sh does), install the plist into ~/Library/LaunchAgents, load it, or
 # signal nginx. Prints the rendered nginx.conf path.
@@ -17,9 +20,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 CONF_DIR=${1:-$HOME/.config/cliproxyapi/front}
 PREFIX=${2:-$HOME/.local/share/cliproxyapi/front}
 LISTEN=${3:-127.0.0.1:8317}
-LABEL=com.tsanterre.cliproxyapi.front
+TEMPLATE_LABEL=com.tsanterre.cliproxyapi.front
+LABEL=${FRONT_LABEL:-$TEMPLATE_LABEL}
+NGINX=${NGINX:-/opt/homebrew/bin/nginx}
 
-case "$CONF_DIR$PREFIX$LISTEN" in
+case "$CONF_DIR$PREFIX$LISTEN$LABEL$NGINX" in
   *'|'* | *'&'* | *'\'*) echo "render: paths and listen address must not contain | & or \\" >&2; exit 1 ;;
 esac
 case "$CONF_DIR:$PREFIX" in
@@ -32,7 +37,8 @@ mkdir -p "$CONF_DIR" "$PREFIX/logs" "$PREFIX/temp"
 render() { # <template> <destination>
   local tmp
   tmp=$(mktemp "$2.XXXXXX")
-  sed -e "s|@CONF_DIR@|$CONF_DIR|g" -e "s|@PREFIX@|$PREFIX|g" -e "s|@LISTEN@|$LISTEN|g" "$1" > "$tmp"
+  sed -e "s|@CONF_DIR@|$CONF_DIR|g" -e "s|@PREFIX@|$PREFIX|g" -e "s|@LISTEN@|$LISTEN|g" \
+    -e "s|@LABEL@|$LABEL|g" -e "s|@NGINX@|$NGINX|g" "$1" > "$tmp"
   if grep -q '@[A-Z_]*@' "$tmp"; then
     rm -f "$tmp"
     echo "render: unreplaced placeholder in $1" >&2
@@ -43,7 +49,7 @@ render() { # <template> <destination>
 }
 
 render "$HERE/nginx.conf" "$CONF_DIR/nginx.conf"
-render "$HERE/$LABEL.plist" "$CONF_DIR/$LABEL.plist"
+render "$HERE/$TEMPLATE_LABEL.plist" "$CONF_DIR/$LABEL.plist"
 plutil -lint -s "$CONF_DIR/$LABEL.plist"
 
 echo "$CONF_DIR/nginx.conf"
