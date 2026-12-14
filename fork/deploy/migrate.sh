@@ -216,8 +216,10 @@ hook before-cutover
 # The front job starts before the SIGTERM. While the legacy process holds the port, nginx's bind fails
 # and nginx retries it every 500ms (five tries) on its own; launchd spawning nginx and nginx parsing
 # its config, which took up to 1.2s on a loaded machine in the dry run, happen while the legacy proxy
-# still serves. Right after nginx's first failed bind the legacy process gets SIGTERM, its listener
-# closes at once, and nginx binds on its next try: the port refuses connections for at most ~0.5s.
+# still serves. The SIGTERM is timed against nginx's retry clock: the error log's modification time
+# marks the failed bind, and the legacy process gets SIGTERM CPA_CUTOVER_LEAD_MS (150) before nginx's
+# next try. Its listener closes at once, nginx binds on that try, and the port refuses connections for
+# about the lead time; if the listener closes late, nginx binds 500ms later on the try after.
 # (If nginx can bind beside the legacy listener, e.g. a specific address next to a wildcard one, it
 # serves before the SIGTERM and nothing is refused.)
 PHASE=cutover
@@ -237,7 +239,12 @@ until [ -n "$waiting" ]; do
   if front_serves; then
     waiting="serving beside the legacy listener"
   elif grep -q "bind() to .*:$CPA_FRONT_PORT failed" < <(tail -n +"$((${err_lines:-0} + 1))" "$ERR_LOG" 2> /dev/null); then
-    waiting="first bind failed, retrying"
+    # nginx retries 500ms after the failure it just logged; aim the SIGTERM just before that try.
+    t_fail=$(stat -f %Fm "$ERR_LOG" | awk '{ printf "%d", $1 * 1000 }')
+    t_target=$((t_fail + 500 - ${CPA_CUTOVER_LEAD_MS:-150}))
+    while [ "$t_target" -lt $(($(now_ms) + 20)) ]; do t_target=$((t_target + 500)); done
+    while [ "$(now_ms)" -lt "$t_target" ]; do pause 0.005; done
+    waiting="bind failed at -$(($(now_ms) - t_fail))ms; SIGTERM aimed ${CPA_CUTOVER_LEAD_MS:-150}ms before nginx's next try"
   elif [ $(($(now_ms) - t_boot)) -gt 10000 ]; then
     job_stop "$LABEL_FRONT" 10
     link_atomic "$LEGACY_LINK_PREV" "$CPA_MAIN_LINK"
