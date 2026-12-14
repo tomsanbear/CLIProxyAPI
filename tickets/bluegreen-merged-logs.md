@@ -1,7 +1,7 @@
 ---
 id: bluegreen-merged-logs
 title: Logs view reads both blue and green instances' log folders
-status: review
+status: done
 priority: p2
 dependencies: []
 related: []
@@ -9,9 +9,6 @@ scopes: [management/logs, config]
 shared_scopes: [project/tickets]
 paths: []
 tags: [zero-downtime]
-claimed_from: todo
-assignee: opus-logs
-lease_expires_at: 1797268226
 ---
 ## Goal
 
