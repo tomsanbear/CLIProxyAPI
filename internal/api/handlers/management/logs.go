@@ -57,6 +57,10 @@ func (h *Handler) GetLogs(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "log directory not configured"})
 		return
 	}
+	if extraDirs := h.extraLogDirectories(logDir); len(extraDirs) > 0 {
+		h.getMergedLogs(c, append([]string{logDir}, extraDirs...))
+		return
+	}
 
 	rawCursor := strings.TrimSpace(c.Query("cursor"))
 	files, err := h.collectLogFiles(logDir)
