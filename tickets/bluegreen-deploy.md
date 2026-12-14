@@ -1,7 +1,7 @@
 ---
 id: bluegreen-deploy
 title: "Blue/green deploy: two proxy colours behind nginx"
-status: todo
+status: in-progress
 priority: p1
 dependencies: [drain-timeout-uncapped, refresh-lease, restart-proof-affinity, kv-handoff, bluegreen-front-proxy, bluegreen-merged-logs]
 related: []
@@ -9,6 +9,9 @@ scopes: [fork/deploy, fork/docs]
 shared_scopes: [project/tickets]
 paths: []
 tags: [zero-downtime]
+claimed_from: todo
+assignee: opus-deploy
+lease_expires_at: 1797270664
 ---
 ## Goal
 
