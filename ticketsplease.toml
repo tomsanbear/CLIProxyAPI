@@ -29,7 +29,7 @@ backend = "none"
 # Map abstract scope names to path globs. Tickets reference these stable names.
 [scopes]
 "project/tickets" = ["tickets/**", "ticketsplease.toml", ".ticketsplease/**"]
-"fork/docs" = ["FORK.md", "fork/**"]
+"fork/docs" = ["FORK.md", "fork/context/**", "fork/proposals/**"]
 "routing/affinity" = [
   "sdk/cliproxy/auth/selector*.go",
   "sdk/cliproxy/auth/session_cache*.go",
@@ -57,6 +57,12 @@ backend = "none"
 "clienterror" = ["internal/clienterror/**"]
 "config" = ["internal/config/**", "config.example.yaml"]
 "archive" = ["internal/archive/**", "sdk/cliproxy/archive*.go", "docs/archive-wal-format.md"]
+"lifecycle" = ["sdk/cliproxy/service_lifecycle*.go"]
+"refresh-lease" = ["internal/refreshlease/**"]
+"kvstore" = ["internal/kvstore/**"]
+"management/handoff" = ["internal/api/handlers/management/kv_handoff*.go", "internal/api/server_management_v8*.go"]
+"management/logs" = ["internal/api/handlers/management/logs*.go"]
+"fork/deploy" = ["fork/deploy/**"]
 
 # Optionally map a scope to its owning crate so the Rust backend can expand
 # reverse-dependents (requires `cargo` at runtime).
