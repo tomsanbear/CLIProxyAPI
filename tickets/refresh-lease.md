@@ -1,7 +1,7 @@
 ---
 id: refresh-lease
 title: Only one proxy process refreshes credentials at a time
-status: review
+status: done
 priority: p1
 dependencies: []
 related: []
@@ -9,9 +9,6 @@ scopes: [refresh-lease, routing/conductor, claude/executor, claude/helpers]
 shared_scopes: [project/tickets]
 paths: []
 tags: [zero-downtime]
-claimed_from: todo
-assignee: opus-lease
-lease_expires_at: 1797268227
 ---
 ## Goal
 
