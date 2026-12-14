@@ -4,9 +4,11 @@ Subcommands:
   loop    URL --key K --sessions N --interval S --stop-file F --out FILE.jsonl
           sends a non-streaming /v1/messages every S seconds until F exists, cycling through N session
           ids (X-Claude-Code-Session-Id: dry-session-<i>). Each request opens a new connection. A
-          refused connect (nothing listening yet) is retried every 20 ms, as Claude Code's client
-          retries connection errors; the number of such retries is recorded. Any other transport
-          error, or a status other than 200, counts as a failure. One JSON line per request.
+          refused connect (nothing listening yet) is retried every 20 ms, and a connection reset
+          before any response byte is retried on a new connection, as Claude Code's API client
+          retries connection errors; both kinds of retry are counted and listed. Any other
+          transport error, or a status other than 200, counts as a failure. One JSON line per
+          request.
   stream  URL --key K --session ID --seconds N --out FILE.json
           one streaming /v1/messages whose upstream reply takes N seconds (the fake provider's
           "slow:N"); records event arrivals, whether message_stop arrived, and the serving key.
@@ -35,21 +37,37 @@ def headers(key, session):
     }
 
 
+RESETS = (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected)
+
+
 def post(url, body, hdrs, timeout):
+    """Send one POST on a new connection, retrying the way an API client retries a connection error.
+
+    A refused connect (nothing listening) is retried every 20 ms. A connection reset before any
+    response byte (a connection still in the old listener's accept queue when it closed) is retried
+    on a new connection. Returns (conn, response, refused_retries, reset_retries).
+    """
     host, _, port = url.split("//", 1)[1].partition(":")
-    conn = http.client.HTTPConnection(host, int(port.split("/")[0]), timeout=timeout)
-    refused = 0
+    refused = resets = 0
     while True:
+        conn = http.client.HTTPConnection(host, int(port.split("/")[0]), timeout=timeout)
         try:
             conn.connect()
-            break
         except ConnectionRefusedError:
             refused += 1
             if refused > 250:
                 raise
             time.sleep(0.02)
-    conn.request("POST", "/v1/messages", body=body, headers=hdrs)
-    return conn, conn.getresponse(), refused
+            continue
+        try:
+            conn.request("POST", "/v1/messages", body=body, headers=hdrs)
+            return conn, conn.getresponse(), refused, resets
+        except RESETS:
+            conn.close()
+            resets += 1
+            if resets > 5:
+                raise
+            time.sleep(0.02)
 
 
 def cmd_loop(a):
@@ -62,10 +80,10 @@ def cmd_loop(a):
                                "messages": [{"role": "user", "content": f"session:{session} n:{seq}"}]})
             rec = {"t": round(started, 3), "seq": seq, "session": session}
             try:
-                conn, resp, refused = post(a.url, body, headers(a.key, session), 30)
+                conn, resp, refused, resets = post(a.url, body, headers(a.key, session), 30)
                 data = resp.read()
                 conn.close()
-                rec.update(status=resp.status, refused_retries=refused)
+                rec.update(status=resp.status, refused_retries=refused, reset_retries=resets)
                 m = KEY_RE.search(data.decode(errors="replace"))
                 rec["key"] = m.group(1) if m else None
                 if resp.status != 200:
@@ -85,8 +103,8 @@ def cmd_stream(a):
     t0 = time.time()
     rec = {"t": round(t0, 3), "session": a.session, "url": a.url}
     try:
-        conn, resp, refused = post(a.url, body, headers(a.key, a.session), 1200)
-        rec.update(status=resp.status, refused_retries=refused)
+        conn, resp, refused, resets = post(a.url, body, headers(a.key, a.session), 1200)
+        rec.update(status=resp.status, refused_retries=refused, reset_retries=resets)
         buf, text, arrivals = b"", [], []
         while True:
             chunk = resp.read1(65536)
@@ -130,6 +148,9 @@ def cmd_summary(a):
         "failed": len(failed),
         "refused_retries": sum(r.get("refused_retries", 0) for r in rows),
         "requests_with_refused_retries": sum(1 for r in rows if r.get("refused_retries", 0)),
+        "reset_retries": sum(r.get("reset_retries", 0) for r in rows),
+        "retried_requests": [{k: r.get(k) for k in ("t", "seq", "session", "refused_retries", "reset_retries", "ms")}
+                             for r in rows if r.get("refused_retries", 0) or r.get("reset_retries", 0)][:10],
         "max_ms": max((r["ms"] for r in rows), default=0),
         "session_keys": {s: sorted(k, key=str)[0] for s, k in sorted(keys.items()) if len(k) == 1},
         "sessions_that_moved": moved,

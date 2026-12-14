@@ -403,7 +403,7 @@ if has_step 5; then
   check "s5 green retired" nothing_left green "$GREEN_PORT"
   check "s5 request loop: no failures, sessions keep their key" "${LOADGEN[@]}" summary "$LOOP_OUT"
   cat "$OUT"/s1-loop.jsonl "$OUT"/s2-loop.jsonl "$OUT"/s3-loop.jsonl "$OUT"/s4-*-loop.jsonl "$OUT"/s5-loop.jsonl > "$OUT/all-loop.jsonl" 2> /dev/null
-  check "all loops of steps 1-5: no failures, every session on one key" sh -c "${LOADGEN[*]} summary '$OUT/all-loop.jsonl' | jq -c '{requests, ok, failed, refused_retries, requests_with_refused_retries, max_ms, session_keys, keys_used}'; ${LOADGEN[*]} summary '$OUT/all-loop.jsonl' > /dev/null"
+  check "all loops of steps 1-5: no failures, every session on one key" sh -c "${LOADGEN[*]} summary '$OUT/all-loop.jsonl' | jq -c '{requests, ok, failed, refused_retries, reset_retries, retried_requests, max_ms, session_keys, keys_used}'; ${LOADGEN[*]} summary '$OUT/all-loop.jsonl' > /dev/null"
 fi
 if has_step 1 || has_step 2 || has_step 3 || has_step 4 || has_step 5; then bootout_all_dry; fi
 

@@ -212,31 +212,57 @@ hook before-cutover
 # exits, and `launchctl bootout` would SIGKILL the drain after the job's ExitTimeOut (30s). So the
 # program link the job runs is pointed at a parked stub first; a respawn then runs the stub, which
 # only sleeps until the job is booted out.
+#
+# The front job starts before the SIGTERM. While the legacy process holds the port, nginx's bind fails
+# and nginx retries it every 500ms (five tries) on its own; launchd spawning nginx and nginx parsing
+# its config, which took up to 1.2s on a loaded machine in the dry run, happen while the legacy proxy
+# still serves. Right after nginx's first failed bind the legacy process gets SIGTERM, its listener
+# closes at once, and nginx binds on its next try: the port refuses connections for at most ~0.5s.
+# (If nginx can bind beside the legacy listener, e.g. a specific address next to a wildcard one, it
+# serves before the SIGTERM and nothing is refused.)
 PHASE=cutover
+ERR_LOG=$CPA_FRONT_PREFIX/logs/error.log
+mkdir -p "$(dirname "$ERR_LOG")"
+err_lines=$(wc -l < "$ERR_LOG" 2> /dev/null | tr -d ' ')
+front_serves() { [ "$(curl -s --max-time 0.5 "http://$CPA_HOST:$CPA_FRONT_PORT/__front/upstream" 2> /dev/null | tr -d '[:space:]')" = "$BLUE_PORT" ]; }
 link_atomic "$CPA_DEPLOY_DIR/parked.sh" "$CPA_MAIN_LINK"
+t_boot=$(now_ms)
+if ! launchctl bootstrap "$DOMAIN" "$CPA_PLIST_DIR/$LABEL_FRONT.plist"; then
+  link_atomic "$LEGACY_LINK_PREV" "$CPA_MAIN_LINK"
+  PHASE=started
+  rollback "launchctl bootstrap $LABEL_FRONT failed"
+fi
+waiting=
+until [ -n "$waiting" ]; do
+  if front_serves; then
+    waiting="serving beside the legacy listener"
+  elif grep -q "bind() to .*:$CPA_FRONT_PORT failed" < <(tail -n +"$((${err_lines:-0} + 1))" "$ERR_LOG" 2> /dev/null); then
+    waiting="first bind failed, retrying"
+  elif [ $(($(now_ms) - t_boot)) -gt 10000 ]; then
+    job_stop "$LABEL_FRONT" 10
+    link_atomic "$LEGACY_LINK_PREV" "$CPA_MAIN_LINK"
+    PHASE=started
+    rollback "nginx did not start within 10s: $(tail -n 3 "$ERR_LOG" 2> /dev/null | tr '\n' ' ')"
+  else
+    pause 0.01
+  fi
+done
 t_term=$(now_ms)
 kill -TERM "$LEGACY_PID"
-until port_refused "$CPA_FRONT_PORT"; do
-  if [ $(($(now_ms) - t_term)) -gt 10000 ]; then break; fi
-  pause 0.01
-done
-t_closed=$(now_ms)
-launchctl bootstrap "$DOMAIN" "$CPA_PLIST_DIR/$LABEL_FRONT.plist"
-t_boot=$(now_ms)
 front_ok=
 until [ $(($(now_ms) - t_term)) -gt $((CPA_FRONT_START_TIMEOUT * 1000)) ]; do
-  if [ "$(curl -s --max-time 0.5 "http://$CPA_HOST:$CPA_FRONT_PORT/__front/upstream" 2> /dev/null | tr -d '[:space:]')" = "$BLUE_PORT" ]; then
+  if front_serves; then
     front_ok=1
     break
   fi
   pause 0.01
 done
 t_up=$(now_ms)
-log "cutover: SIGTERM at +0ms, port refusing at +$((t_closed - t_term))ms, front job bootstrapped at +$((t_boot - t_term))ms, front serving at +$((t_up - t_term))ms (refused window <= $((t_up - t_closed))ms)"
+log "cutover: front job bootstrapped at -$((t_term - t_boot))ms ($waiting), SIGTERM to the legacy pid at +0ms, front serving at +$((t_up - t_term))ms (refused window <= $((t_up - t_term))ms)"
 hook after-cutover
 
 if [ -z "$front_ok" ] || ! wait_models "$(front_url)" 5 || ! message_check "$(front_url)"; then
-  # Fallback: serve blue directly on the front port.
+  # Fallback: serve blue directly on the front port. The legacy listener is already closed.
   log "FALLBACK: the front does not serve $CPA_FRONT_PORT; serving blue directly on it"
   job_stop "$LABEL_FRONT" 10
   rm -f "$CPA_PLIST_DIR/$LABEL_FRONT.plist"
