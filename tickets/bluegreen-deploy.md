@@ -1,7 +1,7 @@
 ---
 id: bluegreen-deploy
 title: "Blue/green deploy: two proxy colours behind nginx"
-status: in-progress
+status: review
 priority: p1
 dependencies: [drain-timeout-uncapped, refresh-lease, restart-proof-affinity, kv-handoff, bluegreen-front-proxy, bluegreen-merged-logs]
 related: []
