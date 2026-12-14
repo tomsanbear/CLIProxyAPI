@@ -1,7 +1,7 @@
 ---
 id: restart-proof-affinity
 title: Keep session bindings across restarts and config reloads
-status: todo
+status: in-progress
 priority: p1
 dependencies: []
 related: [quota-aware-binding]
@@ -9,6 +9,9 @@ scopes: [routing/affinity]
 shared_scopes: [project/tickets]
 paths: []
 tags: [cache-hit-rate, stickiness, zero-downtime]
+claimed_from: todo
+assignee: opus-affinity
+lease_expires_at: 1797268225
 ---
 ## Goal
 
