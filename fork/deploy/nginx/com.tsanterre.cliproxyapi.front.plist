@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Front proxy (nginx) for CLIProxyAPI blue/green deploys. Template: render.sh
+  replaces @CONF_DIR@ and @PREFIX@. -e keeps nginx's startup error log inside the
+  prefix instead of Homebrew's compiled-in /opt/homebrew/var/log/nginx.
+  Colour switches are graceful reloads (switch-upstream.sh), never a restart of this job:
+  launchd stops a job with SIGTERM, which is nginx's fast shutdown and cuts open streams.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tsanterre.cliproxyapi.front</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/nginx</string>
+    <string>-c</string>
+    <string>@CONF_DIR@/nginx.conf</string>
+    <string>-p</string>
+    <string>@PREFIX@</string>
+    <string>-e</string>
+    <string>@PREFIX@/logs/error.log</string>
+    <string>-g</string>
+    <string>daemon off;</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@PREFIX@</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>StandardOutPath</key>
+  <string>@PREFIX@/logs/launchd.stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>@PREFIX@/logs/launchd.stderr.log</string>
+</dict>
+</plist>
