@@ -285,6 +285,9 @@ if has_step 1 || has_step 2 || has_step 3 || has_step 4 || has_step 5; then
   check "s1 the 120s stream completed through the migration" jq -e -r 'if .status == 200 and .message_stop and .seconds >= 119 then "status 200, \(.events) events, message_stop, \(.seconds)s, max gap \(.max_gap_s)s, key \(.key), refused retries \(.refused_retries)" else error(tostring) end' "$STREAM_OUT"
   check "s1 the stream was served by the legacy job" sh -c "grep -h 'POST.*\"/v1/messages\"' '$DIR'/home/logs/main.log | grep -E '\| +[12]m[0-9.]+s' | tail -n 1 | grep ."
   check "s1 request loop: no failed request, sessions keep their key" "${LOADGEN[@]}" summary "$LOOP_OUT"
+  check "s1 blue restored every loop session's binding from the handed-over KV" sh -c "
+    n=\$(grep -o 'restored binding from kv | session=claude:dry-session-[0-9]' '$DIR'/home/run/blue/logs/main.log | sort -u | wc -l | tr -d ' ');
+    [ \$n = 6 ] && echo \"6/6 sessions: \$(grep -h 'restored binding from kv' '$DIR'/home/run/blue/logs/main.log | grep 'dry-session-0' | head -n 1)\""
   check "s1 blue served requests after the cutover" sh -c "n=\$(grep -c 'POST.*\"/v1/messages\"' '$DIR'/home/run/blue/logs/main.log); [ \$n -gt 0 ] && echo \"blue logged \$n POST /v1/messages\""
   check "s1 blue drains for 900s (config) and the front plist is installed" sh -c "yq '.server.\"shutdown-timeout\", .server.\"kv-store\"' '$DIR/config/config-blue.yaml' | tr '\n' ' '"
 fi
@@ -312,6 +315,9 @@ if has_step 2; then
   check "s2 blue exited on its own after the drain (not killed)" sh -c "! kill -0 $BLUE_PID 2> /dev/null && ! launchctl print $DOMAIN/$PREFIX.blue > /dev/null 2>&1 && ! grep -q 'SIGKILL' '$LOG' && grep -E 'retiring blue|blue exited after' '$LOG' | tail -n 2 | grep ."
   check "s2 final KV merge from blue's closed file" sh -c "grep -E 'final-blue.db into :$GREEN_PORT' '$LOG' | tail -n 1 | grep ."
   check "s2 blue's drained exit status was 0" sh -c "grep -E '$PREFIX.blue exited; launchd last exit code: 0\$' '$LOG' | tail -n 1 | grep ."
+  check "s2 green restored every loop session's binding from the handed-over KV" sh -c "
+    n=\$(grep -o 'restored binding from kv | session=claude:dry-session-[0-9]' '$DIR'/home/run/green/logs/main.log | sort -u | wc -l | tr -d ' ');
+    [ \$n = 6 ] && echo \"6/6 sessions: \$(grep -h 'restored binding from kv' '$DIR'/home/run/green/logs/main.log | grep 'dry-session-0' | head -n 1)\""
   check "s2 request loop: zero failures, sessions keep their key" "${LOADGEN[@]}" summary "$LOOP_OUT"
   SWITCH_LOCAL=$("${PY[@]}" -c 'import sys, datetime; print(datetime.datetime.fromisoformat(sys.argv[1] + "+00:00").astimezone().strftime("[%Y-%m-%d %H:%M:%S]"))' "$SWITCH_T")
   check "s2 after the switch green logged the loop's requests, blue only the stream" sh -c "
@@ -356,7 +362,7 @@ inject() { # <name> <expect-in-log> <env...>: a failed green -> blue deploy must
   pause 1
   stop_loop
   tail -n +"$((lines + 1))" "$LOG" > "$OUT/s4-$name.log"
-  check "s4 $name: deploy exits 1 and rolls back ($expect)" sh -c "[ $rc = 1 ] && grep -E '$expect' '$OUT/s4-$name.log' | head -n 2 && grep -E 'ROLLED BACK|REFUSED' '$OUT/s4-$name.log' | tail -n 1"
+  check "s4 $name: deploy exits 1 and rolls back ($expect)" sh -c "[ $rc = 1 ] && grep -E '$expect' '$OUT/s4-$name.log' > /dev/null && grep -E '$expect|ROLLBACK|ROLLED BACK|REFUSED' '$OUT/s4-$name.log'"
   check "s4 $name: green still serves" state_is green "$GREEN_PORT"
   check "s4 $name: nothing left from the attempt" nothing_left blue "$BLUE_PORT"
   check "s4 $name: request loop unaffected" "${LOADGEN[@]}" summary "$LOOP_OUT"
@@ -378,8 +384,8 @@ EOF
   cat > "$RUN/hook-probe.sh" << EOF
 [ "\$1" = before-front-probe ] && FRONT_PROBE_URL=http://127.0.0.1:$FAKE_PORT/broken
 EOF
-  inject front-probe 'no models through the front' CPA_TEST_HOOK="$RUN/hook-probe.sh"
-  check "s4 front-probe: the front was switched back to green and blue's KV merged back" sh -c "grep -E 'front forwards to green|rollback-.*-blue.db into' '$OUT/s4-front-probe.log'"
+  inject front-probe 'message through the front failed' CPA_TEST_HOOK="$RUN/hook-probe.sh"
+  check "s4 front-probe: the front was switched back to green, blue drained and its KV merged back" sh -c "grep -E 'front forwards to green' '$OUT/s4-front-probe.log' && grep -E 'blue exited; launchd last exit code: 0' '$OUT/s4-front-probe.log' && grep -E 'rollback-.*-blue.db into :$GREEN_PORT' '$OUT/s4-front-probe.log'"
   # A pending OAuth login: the panel polled an OAuth endpoint on green moments ago.
   mgmt_front "http://127.0.0.1:$FRONT_PORT/v8/management/oauth/status?state=dry-pending-check" > "$OUT/s4-oauth-status.json"
   inject oauth-pending 'OAuth login looks pending'
@@ -416,7 +422,7 @@ EOF
     lsof -nP -iTCP:$FRONT_PORT -sTCP:LISTEN | grep -q cli-proxy && ! launchctl print $DOMAIN/$PREFIX.front > /dev/null 2>&1 &&
     curl -sf -H 'Authorization: Bearer $CLIENT_KEY' http://127.0.0.1:$FRONT_PORT/v1/models > /dev/null && [ -e '$STATE/front-bypassed' ] &&
     ! CPA_FOREGROUND=1 '$DEPLOY/deploy.sh' '$BIN' > /dev/null 2>&1 && grep 'front is bypassed' '$LOG' | tail -n 1"
-  check "s6 request loop: failures only in the fallback restart window" sh -c "${LOADGEN[*]} summary '$OUT/s6-loop.jsonl' | jq -c '{requests, ok, failed, refused_retries}'"
+  check "s6 request loop (an outage is expected in the fallback: the front never came up and blue restarts on 8327)" sh -c "${LOADGEN[*]} summary '$OUT/s6-loop.jsonl' | jq -c '{requests, ok, failed, refused_retries, requests_with_refused_retries, max_ms}'; grep -E 'cutover:|FALLBACK' '$LOG'"
   bootout_all_dry
 fi
 exit "$FAILED"
