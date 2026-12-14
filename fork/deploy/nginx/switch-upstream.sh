@@ -22,6 +22,7 @@ CONF_DIR=${FRONT_CONF_DIR:-$HOME/.config/cliproxyapi/front}
 PREFIX=${FRONT_PREFIX:-$HOME/.local/share/cliproxyapi/front}
 LISTEN=${FRONT_LISTEN:-127.0.0.1:8317}
 NGINX=${NGINX:-/opt/homebrew/bin/nginx}
+export -n NGINX # nginx reads $NGINX itself (sockets inherited on a binary upgrade) and warns on a path
 CONF=$CONF_DIR/nginx.conf
 PIDFILE=$PREFIX/nginx.pid
 FILES="active-upstream.conf active-port.conf"

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  One proxy colour (blue or green) of the blue/green deploy. Rendered by lib.sh render_colour_plist.
+  KeepAlive restarts the colour only after a crash: a drained exit after SIGTERM is status 0 and stays
+  down. ExitTimeOut covers the proxy's 30s shutdown base budget plus the 900s server.shutdown-timeout
+  drain. `launchctl bootout` ignores anything above 60s, so deploy.sh stops a colour with
+  `launchctl kill SIGTERM`, waits for the drained exit, and boots it out afterwards. The idle colour
+  is `launchctl disable`d so it does not start at login.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>@LABEL@</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@PROGRAM@</string>
+    <string>--config</string>
+    <string>@CONFIG@</string>
+    @EXTRA_ARGS@
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>@HOME@</string>
+    <key>PATH</key>
+    <string>@PATH@</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>@WORKDIR@</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ExitTimeOut</key>
+  <integer>@EXIT_TIMEOUT@</integer>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>StandardOutPath</key>
+  <string>@WORKDIR@/launchd.stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>@WORKDIR@/launchd.stderr.log</string>
+</dict>
+</plist>
