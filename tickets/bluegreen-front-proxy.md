@@ -1,7 +1,7 @@
 ---
 id: bluegreen-front-proxy
 title: nginx front proxy on 127.0.0.1:8317
-status: review
+status: done
 priority: p1
 dependencies: []
 related: []
@@ -9,9 +9,6 @@ scopes: [fork/deploy]
 shared_scopes: [project/tickets]
 paths: []
 tags: [zero-downtime]
-claimed_from: todo
-assignee: opus-front
-lease_expires_at: 1797268227
 ---
 ## Goal
 
