@@ -1,7 +1,7 @@
 ---
 id: drain-timeout-uncapped
 title: Let server.shutdown-timeout drain longer than 30 seconds
-status: review
+status: done
 priority: p1
 dependencies: []
 related: []
@@ -9,9 +9,6 @@ scopes: [lifecycle]
 shared_scopes: [project/tickets]
 paths: []
 tags: [zero-downtime]
-claimed_from: todo
-assignee: opus-drain
-lease_expires_at: 1797268226
 ---
 ## Goal
 
